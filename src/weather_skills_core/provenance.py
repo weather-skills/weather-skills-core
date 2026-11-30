@@ -30,6 +30,7 @@ _SVG_META_RE = re.compile(
     rf'<metadata\s+id=["\']{re.escape(HISTORY_ATTR)}["\']\s*>(.*?)</metadata>', re.DOTALL
 )
 _SVG_STAMP_RE = re.compile(r'<g\s+id="weather_skills_stamp".*?</g>', re.DOTALL)
+_HTML_STAMP_RE = re.compile(r'<svg\s+id="weather_skills_stamp".*?</svg>\n?', re.DOTALL)
 # The PDF stamp is a marked-content block, so a restamp can find and drop it.
 _PDF_STAMP_RE = re.compile(rb"/weather_skills_stamp BMC\b.*?\bEMC\s*", re.DOTALL)
 
@@ -503,7 +504,8 @@ def stamp_figure(path: Path, history: list) -> None:
 
     When the chain is intact (see ``chain_is_intact``), also draw the
     provenance stamp (a ring around a star, bottom-right) on PNG/JPEG pixels,
-    every GIF frame, and SVG and PDF as vector shapes. HTML gets metadata only.
+    every GIF frame, SVG and PDF as vector shapes, and HTML as an inline SVG fixed to the
+    bottom-right of the page.
     """
     from weather_skills_core.errors import SkillError
 
@@ -597,6 +599,25 @@ def stamp_figure(path: Path, history: list) -> None:
             )
         else:
             text = meta + "\n" + text
+        text = _HTML_STAMP_RE.sub("", text)
+        if mark:
+            # A page has no fixed pixel size: the stamp is drawn at its largest (28 px) and
+            # pinned to the window's bottom-right corner, where a full-page figure ends.
+            cx, cy, r, stroke, star = _stamp_shape(800, 800)
+            half = r + stroke
+            ink = "rgb({}, {}, {})".format(*_MARK_INK[:3])
+            points = " ".join(f"{x - cx + half:.2f},{y - cy + half:.2f}" for x, y in star)
+            stamp = (
+                f'<svg id="weather_skills_stamp" width="{2 * half:.0f}" height="{2 * half:.0f}" '
+                f'style="position:fixed; right:{800 - cx - half:.0f}px; '
+                f'bottom:{800 - cy - half:.0f}px; pointer-events:none; z-index:1000" '
+                f'opacity="{_MARK_INK[3] / 255:.2f}">'
+                f'<circle cx="{half:.2f}" cy="{half:.2f}" r="{r:.2f}" fill="none" '
+                f'stroke="{ink}" stroke-width="{stroke:.2f}"/>'
+                f'<polygon points="{points}" fill="{ink}"/></svg>\n'
+            )
+            end = text.lower().rfind("</body>")
+            text = text + stamp if end < 0 else text[:end] + stamp + text[end:]
         path.write_text(text, encoding="utf-8")
         return
 
