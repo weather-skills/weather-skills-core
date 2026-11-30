@@ -1121,3 +1121,37 @@ def test_history_records_input_paths_relative_to_run_folder(tmp_path, monkeypatc
     assert args["layer"] == ["../outline.geojson=REGION"]
     assert args["note"] == "/not/a/file"  # not an existing file: kept as given
     assert "output" not in args
+
+
+def test_external_input_keeps_its_history(tmp_path):
+    from weather_skills_core.provenance import stamp_figure
+
+    exported = []
+    for name in ("a", "b"):
+        path = tmp_path / f"{name}.geojson"
+        path.write_text(json.dumps({"type": "FeatureCollection", "features": []}))
+        stamp_figure(path, [{"skill": f"fetch-{name}", "version": "1", "args": {}, "input": None}])
+        exported.append(path)
+    bare = tmp_path / "bare.geojson"
+    bare.write_text(json.dumps({"type": "FeatureCollection", "features": []}))
+
+    @weather_skill(name="import", version="0.1.0")
+    @weather_skill.argument("--file", type=Path, external_input=True, action="append")
+    def read(file, output, **kwargs):
+        return make_gridded()
+
+    one = tmp_path / "one.zarr"
+    read(["--file", str(exported[0]), "-o", str(one)])
+    chain = load_history(one)
+    assert [e["skill"] for e in chain] == ["fetch-a", "import"]
+    assert chain[-1]["input"]["basename"] == "a.geojson"
+
+    two = tmp_path / "two.zarr"
+    read(["--file", str(exported[0]), "--file", str(exported[1]), "-o", str(two)])
+    chain = load_history(two)
+    assert [e["skill"] for e in chain] == ["import"]
+    assert [i["history"][0]["skill"] for i in chain[0]["input"]] == ["fetch-a", "fetch-b"]
+
+    plain = tmp_path / "plain.zarr"
+    read(["--file", str(bare), "-o", str(plain)])
+    assert [e["skill"] for e in load_history(plain)] == ["import"]

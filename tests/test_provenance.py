@@ -476,6 +476,17 @@ def test_geojson_history_is_a_top_level_member(tmp_path):
     assert provenance.load_figure_history(path) == chain
 
 
+def test_netcdf_history_is_a_global_attribute(tmp_path):
+    pytest.importorskip("netCDF4")
+    chain = [entry()]
+    ds = make_gridded()
+    provenance.stamp_zarr(ds, chain)
+    ds.to_netcdf(tmp_path / "a.nc", engine="netcdf4")
+    make_gridded().to_netcdf(tmp_path / "bare.nc", engine="netcdf4")
+    assert provenance.load_figure_history(tmp_path / "a.nc") == chain
+    assert provenance.load_figure_history(tmp_path / "bare.nc") is None
+
+
 def test_json_list_output_is_refused(tmp_path):
     path = tmp_path / "values.json"
     path.write_text("[1, 2, 3]")

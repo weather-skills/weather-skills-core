@@ -45,7 +45,9 @@ class Argument:
     drops every ``required=True`` flag (including ``-o``) and skips writing.
     ``external_input=True`` marks a file of data from outside the skills that
     the skill reads (an imported CSV or NetCDF): it is hashed and recorded as
-    an input with no history, so figures made from it carry no provenance stamp.
+    an input with the ``weather_skills_history`` it carries, such as a NetCDF a
+    skill exported. A file with none is an input with no history, so figures
+    made from it carry no provenance stamp.
     """
 
     def __init__(self, *option_strings, **kwargs):
@@ -319,7 +321,11 @@ def open_dataset_params(params, arguments):
             continue
         for path in raw if isinstance(raw, (list, tuple)) else (raw,):
             input_paths.append(Path(path))
-            upstream.append([])
+            try:
+                upstream.append(provenance_mod.load_figure_history(path) or [])
+            except Exception:  # noqa: BLE001
+                # Unreadable as its type: no history here; the skill reports the file.
+                upstream.append([])
 
     first_ds = next(iter(cache.values()), None)
     return params, input_paths, upstream, first_ds

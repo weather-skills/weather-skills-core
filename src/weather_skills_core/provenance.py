@@ -20,6 +20,8 @@ HISTORY_ATTR = "weather_skills_history"
 SOURCE_ATTR = "weather_skills_source"
 # Tables keep their history in a sidecar file (see history_sidecar).
 TABLE_SUFFIXES = (".csv", ".xlsx", ".xlsm")
+# NetCDF keeps its history as a global attribute.
+NETCDF_SUFFIXES = (".nc", ".nc4", ".netcdf")
 
 _EXIF_USER_COMMENT = 0x9286  # EXIF UserComment tag
 _HTML_META_RE = re.compile(
@@ -700,6 +702,13 @@ def read_raw_history(path: Path) -> str | None:
     if suffix in (".geojson", ".json"):
         doc = json.loads(path.read_text(encoding="utf-8"))
         return (doc.get(HISTORY_ATTR) or None) if isinstance(doc, dict) else None
+
+    if suffix in NETCDF_SUFFIXES:
+        import xarray as xr
+
+        with xr.open_dataset(path) as ds:
+            raw = ds.attrs.get(HISTORY_ATTR)
+        return str(raw) if raw else None
 
     if suffix in TABLE_SUFFIXES:
         sidecar = history_sidecar(path)
