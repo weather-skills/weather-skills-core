@@ -30,7 +30,7 @@ _SVG_META_RE = re.compile(
     rf'<metadata\s+id=["\']{re.escape(HISTORY_ATTR)}["\']\s*>(.*?)</metadata>', re.DOTALL
 )
 _SVG_STAMP_RE = re.compile(r'<g\s+id="weather_skills_stamp".*?</g>', re.DOTALL)
-_HTML_STAMP_RE = re.compile(r'<svg\s+id="weather_skills_stamp".*?</svg>\n?', re.DOTALL)
+_HTML_STAMP_RE = re.compile(r'<div\s+id="weather_skills_stamp".*?</div>\n?', re.DOTALL)
 # The PDF stamp is a marked-content block, so a restamp can find and drop it.
 _PDF_STAMP_RE = re.compile(rb"/weather_skills_stamp BMC\b.*?\bEMC\s*", re.DOTALL)
 
@@ -504,8 +504,8 @@ def stamp_figure(path: Path, history: list) -> None:
 
     When the chain is intact (see ``chain_is_intact``), also draw the
     provenance stamp (a ring around a star, bottom-right) on PNG/JPEG pixels,
-    every GIF frame, SVG and PDF as vector shapes, and HTML as an inline SVG fixed to the
-    bottom-right of the page.
+    every GIF frame, SVG and PDF as vector shapes, and HTML as an inline SVG at the
+    bottom-right corner of the page's drawn content.
     """
     from weather_skills_core.errors import SkillError
 
@@ -601,20 +601,41 @@ def stamp_figure(path: Path, history: list) -> None:
             text = meta + "\n" + text
         text = _HTML_STAMP_RE.sub("", text)
         if mark:
-            # A page has no fixed pixel size: the stamp is drawn at its largest (28 px) and
-            # pinned to the window's bottom-right corner, where a full-page figure ends.
+            # A page has no fixed pixel size: the stamp is drawn at its largest (28 px). A
+            # script moves it to the bottom-right of everything drawn (svg, canvas, img), so it
+            # sits in the figure's corner; without scripts it stays at the window's corner.
             cx, cy, r, stroke, star = _stamp_shape(800, 800)
             half = r + stroke
+            inset = round(800 - cx - half)
+            size = round(2 * half)
             ink = "rgb({}, {}, {})".format(*_MARK_INK[:3])
             points = " ".join(f"{x - cx + half:.2f},{y - cy + half:.2f}" for x, y in star)
             stamp = (
-                f'<svg id="weather_skills_stamp" width="{2 * half:.0f}" height="{2 * half:.0f}" '
-                f'style="position:fixed; right:{800 - cx - half:.0f}px; '
-                f'bottom:{800 - cy - half:.0f}px; pointer-events:none; z-index:1000" '
-                f'opacity="{_MARK_INK[3] / 255:.2f}">'
+                f'<div id="weather_skills_stamp" style="position:fixed; right:{inset}px; '
+                f"bottom:{inset}px; width:{size}px; height:{size}px; pointer-events:none; "
+                'z-index:1000">'
+                f'<svg width="{size}" height="{size}" opacity="{_MARK_INK[3] / 255:.2f}">'
                 f'<circle cx="{half:.2f}" cy="{half:.2f}" r="{r:.2f}" fill="none" '
                 f'stroke="{ink}" stroke-width="{stroke:.2f}"/>'
-                f'<polygon points="{points}" fill="{ink}"/></svg>\n'
+                f'<polygon points="{points}" fill="{ink}"/></svg>'
+                "<script>(function () {"
+                "var s = document.getElementById('weather_skills_stamp');"
+                "function place() {"
+                "var right = 0, bottom = 0;"
+                "document.querySelectorAll('svg, canvas, img').forEach(function (e) {"
+                "var b = e.getBoundingClientRect();"
+                "if (s.contains(e) || !b.width || !b.height) return;"
+                "right = Math.max(right, b.right + scrollX);"
+                "bottom = Math.max(bottom, b.bottom + scrollY);"
+                "});"
+                "if (!right) return;"
+                "s.style.position = 'absolute'; s.style.right = 'auto'; s.style.bottom = 'auto';"
+                f"s.style.left = right - {inset + size} + 'px';"
+                f"s.style.top = bottom - {inset + size} + 'px';"
+                "}"
+                "addEventListener('load', place); addEventListener('resize', place);"
+                "new ResizeObserver(place).observe(document.body);"
+                "})();</script></div>\n"
             )
             end = text.lower().rfind("</body>")
             text = text + stamp if end < 0 else text[:end] + stamp + text[end:]
