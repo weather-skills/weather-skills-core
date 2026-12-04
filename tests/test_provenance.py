@@ -234,6 +234,19 @@ def test_visualization_html(tmp_path):
     assert "weather_skills_history" in path.read_text(encoding="utf-8")
 
 
+def test_visualization_html_official_mark_when_intact(tmp_path):
+    path = tmp_path / "x.html"
+    path.write_text("<html><head></head><body><div></div></body></html>", encoding="utf-8")
+    provenance.stamp_figure(path, [entry()])
+    provenance.stamp_figure(path, [entry(), entry()])
+    text = path.read_text(encoding="utf-8")
+    assert text.count('id="weather_skills_stamp"') == 1
+    assert text.index('id="weather_skills_stamp"') < text.index("</body>")
+    assert provenance.load_figure_history(path) == [entry(), entry()]
+    provenance.stamp_figure(path, [])
+    assert "weather_skills_stamp" not in path.read_text(encoding="utf-8")
+
+
 def test_visualization_html_non_ascii_payload(tmp_path):
     """A title like 'Rain — week 1' is JSON-escaped to \\u2014 in the payload."""
     path = tmp_path / "x.html"
