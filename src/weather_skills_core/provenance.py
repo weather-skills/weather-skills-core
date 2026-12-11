@@ -84,15 +84,15 @@ def coerce_chain(raw: str, label: str) -> list | None:
     return chain
 
 
-_ENTRY_KNOWN_KEYS = {"skill", "version", "args", "input", "commit", "repo", "dirty"}
-_INPUT_ITEM_KNOWN_KEYS = {"basename", "hash", "history"}
+_ENTRY_KNOWN_KEYS = {"id", "skill", "version", "args", "input", "commit", "repo", "dirty"}
+_INPUT_ITEM_KNOWN_KEYS = {"basename", "hash", "history", "node"}
 _GIT_TIMEOUT_SECONDS = 2
 _GITHUB_REMOTE_RE = re.compile(
     r"^(?:git@github\.com:|https://github\.com/)([^/]+)/(.+?)(?:\.git)?/?$"
 )
 
 
-def _validate_input(value, loc: str, violations: list, notes: list) -> None:
+def _validate_input(value, loc: str, violations: list, notes: list, ids: set) -> None:
     if value is None:
         return
 
@@ -110,6 +110,8 @@ def _validate_input(value, loc: str, violations: list, notes: list) -> None:
             violations.append(f"{item_loc}.hash: must be a string")
         if "history" in item:
             _validate_chain(item["history"], f"{item_loc}.history", violations, notes)
+        if "node" in item and item["node"] not in ids:
+            violations.append(f"{item_loc}.node: names no earlier step's id")
         for key in item:
             if key not in _INPUT_ITEM_KNOWN_KEYS:
                 notes.append(f"{item_loc}: unknown key {key!r}")
@@ -128,6 +130,7 @@ def _validate_chain(chain, loc: str, violations: list, notes: list) -> None:
     if not isinstance(chain, list):
         violations.append(f"{loc}: value is not a JSON array")
         return
+    ids: set = set()
     for i, entry in enumerate(chain):
         eloc = f"{loc}[{i}]"
         if not isinstance(entry, dict):
@@ -150,7 +153,14 @@ def _validate_chain(chain, loc: str, violations: list, notes: list) -> None:
         if "input" not in entry:
             violations.append(f"{eloc}: missing required key 'input'")
         else:
-            _validate_input(entry["input"], f"{eloc}.input", violations, notes)
+            _validate_input(entry["input"], f"{eloc}.input", violations, notes, ids)
+        if "id" in entry:
+            if not (isinstance(entry["id"], str) and entry["id"]):
+                violations.append(f"{eloc}.id: must be a non-empty string")
+            elif entry["id"] in ids:
+                violations.append(f"{eloc}.id: repeats an earlier step's id")
+            else:
+                ids.add(entry["id"])
         for key in ("commit", "repo"):
             if key in entry and not (isinstance(entry[key], str) and entry[key]):
                 violations.append(f"{eloc}.{key}: must be a non-empty string")
@@ -180,21 +190,74 @@ def chain_is_intact(history) -> bool:
     if not isinstance(history, list) or not history:
         return False
     violations, _notes = validate_chain(history, HISTORY_ATTR)
-    return not violations and _inputs_have_history(history)
-
-
-def _inputs_have_history(chain: list) -> bool:
-    for i, entry in enumerate(chain):
+    if violations:
+        return False
+    for entry in flatten_history(history):
         parents = entry["input"]
         for item in parents if isinstance(parents, list) else [parents] if parents else []:
-            if "history" in item:
-                if not item["history"] or not _inputs_have_history(item["history"]):
-                    return False
-            # A single input's history is the entries before this one; a join's
-            # parents carry theirs on the item.
-            elif isinstance(parents, list) or i == 0:
+            if "node" not in item:
                 return False
     return True
+
+
+def step_id(entry: dict) -> str:
+    """First 16 hex digits of the sha256 of ``entry`` (without its ``id``) as sorted JSON."""
+    body = {k: v for k, v in entry.items() if k != "id"}
+    text = json.dumps(body, sort_keys=True, separators=(",", ":"), default=str)
+    return hashlib.sha256(text.encode()).hexdigest()[:16]
+
+
+def flatten_history(chain: list) -> list:
+    """The history as a flat list of distinct steps, oldest first and newest last.
+
+    Each step carries an ``id``; each input that a recorded step made carries
+    that step's id as ``node``. A step reached through several inputs appears
+    once. A nested history (each input holding its parent's steps under
+    ``history``, a single input following the step before it) is converted; a
+    flat one comes back unchanged.
+    """
+    out: list = []
+    seen: set = set()
+
+    def walk(steps) -> str | None:
+        prev = None
+        for entry in steps if isinstance(steps, list) else []:
+            if not isinstance(entry, dict):
+                out.append(entry)
+                prev = None
+                continue
+            if "id" in entry:
+                if entry["id"] not in seen:
+                    seen.add(entry["id"])
+                    out.append(entry)
+                prev = entry["id"]
+                continue
+            value = entry.get("input")
+            items = value if isinstance(value, list) else [value] if isinstance(value, dict) else []
+            refs = []
+            for item in items:
+                if not isinstance(item, dict):
+                    refs.append(item)
+                    continue
+                ref = {k: v for k, v in item.items() if k != "history"}
+                node = walk(item["history"]) if item.get("history") else None
+                if "history" not in item and not isinstance(value, list):
+                    node = prev
+                if node is not None:
+                    ref["node"] = node
+                refs.append(ref)
+            step = {
+                **entry,
+                "input": refs if isinstance(value, list) else (refs[0] if refs else value),
+            }
+            prev = step_id(step)
+            if prev not in seen:
+                seen.add(prev)
+                out.append({"id": prev, **step})
+        return prev
+
+    walk(chain)
+    return out
 
 
 def _stamp_shape(width: float, height: float, px: float = 1.0):

@@ -111,19 +111,23 @@ Each entry is one skill run:
 
 | Key | Meaning |
 | --- | --- |
+| `id` | The entry's id: the first 16 hex digits of the sha256 of its other keys as sorted JSON |
 | `skill`, `version` | Which skill ran |
 | `args` | Its CLI arguments, minus input and output paths |
-| `input` | The Zarr(s) it read: `{basename, hash}`, a list of those, or `null` for a fetcher |
+| `input` | The Zarr(s) it read: `{basename, hash}`, a list of those, or `null` for a fetcher. An input a recorded run made also has `node`: that run's `id` |
 | `commit`, `repo`, `dirty` | Git identity of the skill code, when known |
 
-Chaining works like this:
+The list holds every run that led to the file, each once, oldest first;
+the last entry made the file. A new history is the inputs' histories joined
+(an entry reached through several inputs is kept once) plus the new entry.
+Follow `node` to find each input's run: a fetch → clip → aggregate pipeline
+is three entries, each pointing at the one before, and `difference A B`
+points at the last entries of A's and B's histories.
 
-- **One input:** the new history is the input's history plus one entry,
-  oldest first. A fetch → clip → aggregate pipeline is a flat list of
-  three entries.
-- **Several inputs** (e.g. `difference A B`): the history is a single
-  entry, and each item in its `input` list carries that parent's whole
-  history under `history`. Read it as a tree, not a list.
+A history whose entries have no `id` is in the nested form: each input
+carries its own history under `history`, and a single input follows the
+entry before it. `provenance.flatten_history` turns either form into the
+flat list.
 
 Figures (PNG, JPEG, GIF, HTML, PDF, SVG) and GeoJSON/JSON store the same
 JSON in file metadata; CSV and Excel tables get a sidecar file. A PNG, JPEG,

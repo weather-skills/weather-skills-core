@@ -104,13 +104,13 @@ def _run_dir_path(value):
 
 
 def build_history(name, version, args, params, input_paths, upstream, revision=None):
-    """Record this skill as a node on the provenance DAG.
+    """Record this skill as the newest step of a flat provenance history.
 
-    A fetcher (no inputs) or a single-input transform stays a path: the
-    parent's history plus this entry. A multi-input skill is a join: the
-    top-level array is only this entry, and every parent's full subgraph is
-    nested on that entry's ``input`` list. ``revision`` is the git identity
-    of the skill that ran (commit / repo / dirty).
+    The history is every parent's steps (each distinct step once, see
+    ``provenance.flatten_history``) followed by this step. Each input names the
+    parent's newest step as ``node``; an input with no history has none. One
+    input is an object, several are a list. ``revision`` is the git identity of
+    the skill that ran (commit / repo / dirty).
 
     ``args`` keeps every flag but ``--output``, inputs included, so each file
     a step read is named in its args by the path it was passed, relative to the
@@ -126,22 +126,19 @@ def build_history(name, version, args, params, input_paths, upstream, revision=N
     entry_args = json.loads(json.dumps(entry_args, default=_history_json_default))
     entry_args = {k: _run_dir_path(v) for k, v in entry_args.items()}
 
-    if not input_paths:
-        input_field, base_history = None, []
-    elif len(input_paths) == 1:
-        input_field = provenance_mod.input_ref(input_paths[0])
-        base_history = list(upstream[0])
-    else:
-        input_field = [
-            provenance_mod.input_ref(path, hist)
-            for path, hist in zip(input_paths, upstream, strict=True)
-        ]
-        # Join node: do not flatten the first parent into a linear spine.
-        base_history = []
+    parents = [provenance_mod.flatten_history(hist) for hist in upstream]
+    refs = []
+    for path, steps in zip(input_paths, parents, strict=True):
+        ref = provenance_mod.input_ref(path)
+        if steps and isinstance(steps[-1], dict):
+            ref["node"] = steps[-1]["id"]
+        refs.append(ref)
+    input_field = refs if len(refs) > 1 else (refs[0] if refs else None)
 
-    return base_history + [
-        provenance_mod.build_entry(name, version, entry_args, input_field, revision=revision)
-    ]
+    entry = provenance_mod.build_entry(name, version, entry_args, input_field, revision=revision)
+    # Merging flat lists keeps the first copy of each step; this step goes last.
+    merged = provenance_mod.flatten_history([step for steps in parents for step in steps])
+    return merged + [{"id": provenance_mod.step_id(entry), **entry}]
 
 
 def prepare_dataset_output(ds, *, first_ds=None):
