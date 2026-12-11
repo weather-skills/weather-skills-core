@@ -68,6 +68,14 @@ def test_open_zarr_names_the_input_in_a_units_error(tmp_path):
         _open_zarr(path)
 
 
+def test_open_zarr_reads_a_store_without_consolidated_metadata(tmp_path):
+    from weather_skills_core.decorator import _open_zarr
+
+    path = tmp_path / "plain.zarr"
+    make_gridded().to_zarr(path, consolidated=False)
+    assert _open_zarr(path).sizes == make_gridded().sizes
+
+
 def test_argv_has_option():
     flags = ("--probe-latest",)
     assert argv_has_option(["--probe-latest"], flags) is True
