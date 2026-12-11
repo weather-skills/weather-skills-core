@@ -538,3 +538,56 @@ def test_can_replace_output(tmp_path):
     folder.mkdir()
     (folder / "notes.txt").write_text("keep")
     assert not provenance.can_replace_output(folder)
+
+
+def _doubling_nested(rounds):
+    """``difference(prev, prev)`` repeated in the nested format: each round copies the last."""
+    history = [entry(skill="fetch")]
+    for n in range(rounds):
+        ref = {"basename": f"r{n}.zarr", "hash": f"h{n}", "history": history}
+        history = [entry(skill="difference", args={"round": n}, input=[ref, ref])]
+    return history
+
+
+def test_flatten_history_keeps_each_step_once():
+    nested = _doubling_nested(12)
+    assert len(json.dumps(nested)) > 1_000_000
+
+    flat = provenance.flatten_history(nested)
+
+    assert [s["skill"] for s in flat] == ["fetch"] + ["difference"] * 12
+    for prev, step in zip(flat, flat[1:], strict=False):
+        assert [i["node"] for i in step["input"]] == [prev["id"], prev["id"]]
+        assert all("history" not in i for i in step["input"])
+    assert all(s["id"] == provenance.step_id(s) for s in flat)
+    assert provenance.flatten_history(flat) == flat
+    assert provenance.validate_chain(flat, "h") == ([], [])
+    assert provenance.chain_is_intact(flat)
+
+
+def test_flatten_history_links_single_input_to_previous_step():
+    external = {"basename": "mine.zarr", "hash": "h0"}
+    nested = [
+        entry(skill="clip", input=external),
+        entry(skill="select", input={"basename": "clip.zarr", "hash": "h1"}),
+    ]
+
+    flat = provenance.flatten_history(nested)
+
+    assert "node" not in flat[0]["input"]
+    assert flat[1]["input"]["node"] == flat[0]["id"]
+    assert not provenance.chain_is_intact(flat)
+
+
+def test_validate_flat_history_checks_ids_and_nodes():
+    fetch = {"id": "a1", **entry(skill="fetch")}
+    bad_node = {"id": "b2", **entry(input={"basename": "x.zarr", "hash": "h", "node": "zz"})}
+    repeat = {"id": "a1", **entry(skill="other")}
+
+    violations, notes = provenance.validate_chain([fetch, bad_node, repeat], "h")
+
+    assert violations == [
+        "h[1].input.node: names no earlier step's id",
+        "h[2].id: repeats an earlier step's id",
+    ]
+    assert notes == []
