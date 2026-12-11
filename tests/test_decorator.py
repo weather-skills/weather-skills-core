@@ -781,7 +781,7 @@ def test_run_loop_multi_input_records_join_dag_and_commit(tmp_path):
     a = tmp_path / "a.zarr"
     b = tmp_path / "b.zarr"
     out = tmp_path / "out.zarr"
-    a_hist = [{"skill": "chirps-fetch", "version": "0.1.0", "args": {}, "input": None}]
+    a_hist = [{"skill": "rfe-fetch", "version": "0.1.0", "args": {}, "input": None}]
     b_hist = [{"skill": "dynamical-fetch", "version": "0.1.0", "args": {}, "input": None}]
     ds_a = make_gridded(fill=1.0)
     stamp_zarr(ds_a, a_hist)
@@ -802,7 +802,7 @@ def test_run_loop_multi_input_records_join_dag_and_commit(tmp_path):
     assert [p["basename"] for p in parents] == ["a.zarr", "b.zarr"]
     assert parents[0]["history"] == a_hist
     assert parents[1]["history"] == b_hist
-    assert origin_skill(history) == "chirps-fetch"
+    assert origin_skill(history) == "rfe-fetch"
     assert isinstance(history[0].get("commit"), str) and history[0]["commit"]
 
     # Direct helper: a join must not prepend the first parent as a linear spine.
