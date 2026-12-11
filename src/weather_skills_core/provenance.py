@@ -504,8 +504,8 @@ def stamp_figure(path: Path, history: list) -> None:
 
     When the chain is intact (see ``chain_is_intact``), also draw the
     provenance stamp (a ring around a star, bottom-right) on PNG/JPEG pixels,
-    every GIF frame, SVG and PDF as vector shapes, and HTML as an inline SVG at the
-    bottom-right corner of the page's drawn content.
+    every GIF frame, SVG and PDF as vector shapes, and HTML as an inline SVG fixed to the
+    bottom-right corner of the window.
     """
     from weather_skills_core.errors import SkillError
 
@@ -601,9 +601,9 @@ def stamp_figure(path: Path, history: list) -> None:
             text = meta + "\n" + text
         text = _HTML_STAMP_RE.sub("", text)
         if mark:
-            # A page has no fixed pixel size: the stamp is drawn at its largest (28 px). A
-            # script moves it to the bottom-right of everything drawn (svg, canvas, img), so it
-            # sits in the figure's corner; without scripts it stays at the window's corner.
+            # A page has no fixed pixel size: the stamp is drawn at its largest (28 px), fixed
+            # to the window's bottom-right corner. It holds no script, so pages that forbid
+            # scripts keep it.
             cx, cy, r, stroke, star = _stamp_shape(800, 800)
             half = r + stroke
             inset = round(800 - cx - half)
@@ -618,24 +618,7 @@ def stamp_figure(path: Path, history: list) -> None:
                 f'<circle cx="{half:.2f}" cy="{half:.2f}" r="{r:.2f}" fill="none" '
                 f'stroke="{ink}" stroke-width="{stroke:.2f}"/>'
                 f'<polygon points="{points}" fill="{ink}"/></svg>'
-                "<script>(function () {"
-                "var s = document.getElementById('weather_skills_stamp');"
-                "function place() {"
-                "var right = 0, bottom = 0;"
-                "document.querySelectorAll('svg, canvas, img').forEach(function (e) {"
-                "var b = e.getBoundingClientRect();"
-                "if (s.contains(e) || !b.width || !b.height) return;"
-                "right = Math.max(right, b.right + scrollX);"
-                "bottom = Math.max(bottom, b.bottom + scrollY);"
-                "});"
-                "if (!right) return;"
-                "s.style.position = 'absolute'; s.style.right = 'auto'; s.style.bottom = 'auto';"
-                f"s.style.left = right - {inset + size} + 'px';"
-                f"s.style.top = bottom - {inset + size} + 'px';"
-                "}"
-                "addEventListener('load', place); addEventListener('resize', place);"
-                "new ResizeObserver(place).observe(document.body);"
-                "})();</script></div>\n"
+                "</div>\n"
             )
             end = text.lower().rfind("</body>")
             text = text + stamp if end < 0 else text[:end] + stamp + text[end:]

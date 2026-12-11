@@ -242,6 +242,7 @@ def test_visualization_html_official_mark_when_intact(tmp_path):
     text = path.read_text(encoding="utf-8")
     assert text.count('id="weather_skills_stamp"') == 1
     assert text.index('id="weather_skills_stamp"') < text.index("</body>")
+    assert "<script" not in text
     assert provenance.load_figure_history(path) == [entry(), entry()]
     provenance.stamp_figure(path, [])
     assert "weather_skills_stamp" not in path.read_text(encoding="utf-8")
