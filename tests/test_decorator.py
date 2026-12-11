@@ -789,7 +789,7 @@ def test_run_loop_multi_input_records_flat_join_and_commit(tmp_path):
     a = tmp_path / "a.zarr"
     b = tmp_path / "b.zarr"
     out = tmp_path / "out.zarr"
-    a_hist = [{"skill": "chirps-fetch", "version": "0.1.0", "args": {}, "input": None}]
+    a_hist = [{"skill": "rfe-fetch", "version": "0.1.0", "args": {}, "input": None}]
     b_hist = [{"skill": "dynamical-fetch", "version": "0.1.0", "args": {}, "input": None}]
     ds_a = make_gridded(fill=1.0)
     stamp_zarr(ds_a, a_hist)
@@ -805,12 +805,12 @@ def test_run_loop_multi_input_records_flat_join_and_commit(tmp_path):
 
     cat(["-i", str(a), "-i", str(b), "-o", str(out)])
     history = load_history(out)
-    assert [step["skill"] for step in history] == ["chirps-fetch", "dynamical-fetch", "cat"]
+    assert [step["skill"] for step in history] == ["rfe-fetch", "dynamical-fetch", "cat"]
     parents = history[-1]["input"]
     assert [p["basename"] for p in parents] == ["a.zarr", "b.zarr"]
     assert [p["node"] for p in parents] == [history[0]["id"], history[1]["id"]]
     assert all("history" not in p for p in parents)
-    assert origin_skill(history) == "chirps-fetch"
+    assert origin_skill(history) == "rfe-fetch"
     assert isinstance(history[-1].get("commit"), str) and history[-1]["commit"]
 
     # Direct helper: a step both parents share is kept once.
@@ -826,7 +826,7 @@ def test_run_loop_multi_input_records_flat_join_and_commit(tmp_path):
         [a_hist, a_hist + b_hist],
         revision={"commit": "deadbeef"},
     )
-    assert [step["skill"] for step in joined] == ["chirps-fetch", "dynamical-fetch", "cat"]
+    assert [step["skill"] for step in joined] == ["rfe-fetch", "dynamical-fetch", "cat"]
     assert joined[-1]["commit"] == "deadbeef"
 
 
