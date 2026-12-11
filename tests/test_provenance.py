@@ -88,7 +88,7 @@ def test_origin_skill_walks_join():
                 {
                     "basename": "a.zarr",
                     "hash": "aa",
-                    "history": [entry(skill="chirps-fetch")],
+                    "history": [entry(skill="rfe-fetch")],
                 },
                 {
                     "basename": "b.zarr",
@@ -98,7 +98,7 @@ def test_origin_skill_walks_join():
             ],
         }
     ]
-    assert provenance.origin_skill(history) == "chirps-fetch"
+    assert provenance.origin_skill(history) == "rfe-fetch"
 
 
 def test_normalize_repo_url_github_ssh():
