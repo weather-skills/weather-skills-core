@@ -256,7 +256,8 @@ def _open_zarr(path, io_spec=None):
         # Unconsolidated: consolidated reads miss a store one folder down in the zip.
         ds = xr.open_zarr(store, group=group, consolidated=False)
     else:
-        ds = xr.open_zarr(path, consolidated=True)
+        # Unconsolidated: a copied or externally written store may lack consolidated metadata.
+        ds = xr.open_zarr(path, consolidated=False)
     if io_spec is not None:
         std.validate_input(ds, io_spec, str(path))
     ds = normalize_unit_strings(ds)
