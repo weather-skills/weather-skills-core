@@ -579,9 +579,9 @@ def geocode_nominatim(query: str) -> dict:
         raise DataError(
             f"{query!r} is not a known ISO3 code, country name, named region, "
             "or sub-national region, and Nominatim found no matching place. "
-            "Pass an ISO3 code, country-admin1, a named region "
-            "(e.g. East Africa, Indian Ocean), "
-            "or a more specific landmark (e.g. 'Mount Kenya, Kenya')."
+            "Other spellings of a place OpenStreetMap does not hold rarely match; "
+            "get the place's coordinates or a nearby larger town instead, "
+            "or pass an explicit N/W/S/E bbox."
         )
     hit = hits[0]
     if not isinstance(hit, dict):
