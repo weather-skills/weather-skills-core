@@ -128,19 +128,29 @@ A history whose entries have no `id` is in the nested form: each input
 carries its own history under `history`, and a single input follows the
 entry before it.
 
-To read a file's history, call `provenance.read_provenance(path)`. It reads
-either form and returns a `Provenance`: `steps`, every distinct step once,
-numbered from 1 (`Step.n`), each after every step it read; `final`, the
-step that made the file; and `sources()`, the fetches. Each `Step` has
-`skill`, `version`, `args`, `commit`, `repo`, `dirty` and `inputs`, and
-each `Input` has `basename`, `hash` and `step`, the step that made it
-(`None` for a file from outside the skills). `Step.parents` lists the
-steps it read. `to_json()` gives the flat list.
-
 Figures (PNG, JPEG, GIF, HTML, PDF, SVG) and GeoJSON/JSON store the same
 JSON in file metadata; CSV and Excel tables get a sidecar file. A PNG, JPEG,
 GIF (every frame), PDF or SVG with a valid history also gets a small star
 stamp in the corner.
+
+### Reading history
+
+Call `provenance.read_provenance(path)`. It reads either form and returns a
+`Provenance`, or `None` when the file records no history.
+
+```python
+prov = read_provenance("out.zarr")
+prov.final            # the step that made the file
+prov.final.parents    # the steps it read
+prov.steps            # every step once, oldest first
+prov.sources()        # the fetch steps
+```
+
+| Object | Fields |
+| --- | --- |
+| `Provenance` | `steps`, `final`, `sources()`, `to_json()` (the flat list) |
+| `Step` | `n` (1, 2, … in `steps` order), `skill`, `version`, `args`, `commit`, `repo`, `dirty`, `inputs`, `parents` |
+| `Input` | `basename`, `hash`, `step` (the step that made the file; `None` for a file from outside the skills) |
 
 ## Open and write
 
