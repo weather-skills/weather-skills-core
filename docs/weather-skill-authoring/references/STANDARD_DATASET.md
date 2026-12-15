@@ -140,10 +140,10 @@ Call `provenance.read_provenance(path)`. It reads either form and returns a
 
 ```python
 prov = read_provenance("out.zarr")
-prov.final            # the step that made the file
-prov.final.parents    # the steps it read
-prov.steps            # every step once, oldest first
-prov.sources()        # the fetch steps
+prov.final  # the step that made the file
+prov.final.parents  # the steps it read
+prov.steps  # every step once, oldest first
+prov.sources()  # the fetch steps
 ```
 
 | Object | Fields |
