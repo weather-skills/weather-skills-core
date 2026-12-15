@@ -126,8 +126,16 @@ points at the last entries of A's and B's histories.
 
 A history whose entries have no `id` is in the nested form: each input
 carries its own history under `history`, and a single input follows the
-entry before it. `provenance.flatten_history` turns either form into the
-flat list.
+entry before it.
+
+To read a file's history, call `provenance.read_provenance(path)`. It reads
+either form and returns a `Provenance`: `steps`, every distinct step once,
+numbered from 1 (`Step.n`), each after every step it read; `final`, the
+step that made the file; and `sources()`, the fetches. Each `Step` has
+`skill`, `version`, `args`, `commit`, `repo`, `dirty` and `inputs`, and
+each `Input` has `basename`, `hash` and `step`, the step that made it
+(`None` for a file from outside the skills). `Step.parents` lists the
+steps it read. `to_json()` gives the flat list.
 
 Figures (PNG, JPEG, GIF, HTML, PDF, SVG) and GeoJSON/JSON store the same
 JSON in file metadata; CSV and Excel tables get a sidecar file. A PNG, JPEG,

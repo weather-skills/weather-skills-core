@@ -1,10 +1,11 @@
-"""Provenance graph handling for weather-skill artifacts.
+"""Provenance for weather-skill artifacts: stamping it on outputs and reading it back.
 
-``weather_skills_history`` is a JSON-encoded array of entries. A single-input
-path stays oldest-first (a path DAG). A multi-input skill records a join: the
-top-level array is just that skill's entry, and every parent subgraph lives
-under ``input[].history``. Each new entry also records the git ``commit``
-(and optional ``repo`` / ``dirty``) of the skill that ran.
+``weather_skills_history`` is a JSON-encoded flat array of distinct steps, oldest
+first, the step that made the file last. Each step has an ``id`` and each input
+names the step that made it as ``node``; each step also records the git
+``commit`` (and optional ``repo`` / ``dirty``) of the skill that ran. Readers use
+``read_provenance``, which returns the same objects whatever form the history
+is stored in.
 """
 
 import hashlib
@@ -14,6 +15,7 @@ import json
 import re
 import subprocess
 import sys
+from dataclasses import dataclass, field
 from pathlib import Path
 
 HISTORY_ATTR = "weather_skills_history"
@@ -799,6 +801,130 @@ def read_raw_history(path: Path) -> str | None:
         return meta.get(HISTORY_ATTR) or None
 
     return None
+
+
+@dataclass(frozen=True, eq=False)
+class Input:
+    """A file a step read: its name, its content hash, and the step that made it."""
+
+    basename: str
+    hash: str
+    step: "Step | None"  # None: a file from outside the skills
+
+
+@dataclass(frozen=True, eq=False)
+class Step:
+    """One skill run. Each distinct step is one object, shared by every step that read it."""
+
+    n: int  # 1..N, its position in ``Provenance.steps``
+    id: str
+    skill: str
+    version: str
+    args: dict
+    inputs: tuple[Input, ...]  # empty for a fetch
+    commit: str | None = None
+    repo: str | None = None
+    dirty: bool = False
+
+    @property
+    def parents(self) -> tuple["Step", ...]:
+        """The steps this one read, in input order, each once; outside files left out."""
+        return tuple(dict.fromkeys(i.step for i in self.inputs if i.step is not None))
+
+
+@dataclass(frozen=True, eq=False)
+class Provenance:
+    """A file's history: every distinct step once, each after every step it read."""
+
+    steps: tuple[Step, ...]
+    source: str | None = None  # weather_skills_source, when the file records one
+    records: list = field(default_factory=list, repr=False)
+
+    @property
+    def final(self) -> Step:
+        """The step that made the file."""
+        return self.steps[-1]
+
+    def sources(self) -> tuple[Step, ...]:
+        """The steps that read no file (fetches)."""
+        return tuple(step for step in self.steps if not step.inputs)
+
+    def to_json(self) -> list:
+        """The history as a flat list of step objects, whatever form it was stored in."""
+        return json.loads(json.dumps(self.records))
+
+
+def _provenance(raw, label: str, source: str | None = None) -> Provenance | None:
+    chain = coerce_chain(raw, label)
+    if chain is None:
+        return None
+    made, steps, records = {}, [], []
+    for entry in flatten_history(chain):
+        if not (isinstance(entry, dict) and isinstance(entry.get("skill"), str)):
+            print(f"skipping a malformed step in the history of {label}", file=sys.stderr)
+            continue
+        value = entry.get("input")
+        items = value if isinstance(value, list) else [value] if isinstance(value, dict) else []
+        inputs = tuple(
+            Input(str(i.get("basename", "?")), str(i.get("hash", "")), made.get(i.get("node")))
+            for i in items
+            if isinstance(i, dict)
+        )
+        step = Step(
+            n=len(steps) + 1,
+            id=entry["id"],
+            skill=entry["skill"],
+            version=str(entry.get("version", "")),
+            args=entry["args"] if isinstance(entry.get("args"), dict) else {},
+            inputs=inputs,
+            commit=entry.get("commit") if isinstance(entry.get("commit"), str) else None,
+            repo=entry.get("repo") if isinstance(entry.get("repo"), str) else None,
+            dirty=entry.get("dirty") is True,
+        )
+        made[step.id] = step
+        steps.append(step)
+        records.append(entry)
+    return Provenance(tuple(steps), source, records) if steps else None
+
+
+def read_provenances(path: Path) -> dict[str, Provenance]:
+    """Every history recorded on ``path``, by label.
+
+    The file's history is under ``""``. A PNG may also hold labelled histories
+    (``weather_skills_history_<label>`` text chunks), each under its label.
+    Reads a Zarr (folder or zip) and every file ``read_raw_history`` reads.
+    """
+    path = Path(path)
+    raws, source = {}, None
+    if path.is_dir() or path.suffix.lower() == ".zip":
+        import xarray as xr
+
+        store, group = zipped_zarr(path) if path.is_file() else (path, None)
+        with xr.open_zarr(store, group=group, consolidated=False) as ds:
+            raws[""] = ds.attrs.get(HISTORY_ATTR)
+            source = ds.attrs.get(SOURCE_ATTR)
+    elif path.suffix.lower() == ".png":
+        from PIL import Image
+
+        with Image.open(path) as img:
+            for key, value in img.info.items():
+                if key == HISTORY_ATTR:
+                    raws[""] = value
+                elif key.startswith(f"{HISTORY_ATTR}_"):
+                    raws[key[len(HISTORY_ATTR) + 1 :]] = value
+    else:
+        raws[""] = read_raw_history(path)
+    found = {}
+    for label, raw in raws.items():
+        prov = _provenance(raw, f"{path.name} {label}".strip(), source) if raw else None
+        if prov is not None:
+            found[label] = prov
+    return found
+
+
+def read_provenance(path: Path) -> Provenance | None:
+    """The history recorded on ``path`` as distinct, numbered steps; None if it records none."""
+    return read_provenances(path).get("")
 
 
 def load_figure_history(path: Path) -> list | None:
