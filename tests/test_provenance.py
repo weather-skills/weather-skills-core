@@ -538,3 +538,135 @@ def test_can_replace_output(tmp_path):
     folder.mkdir()
     (folder / "notes.txt").write_text("keep")
     assert not provenance.can_replace_output(folder)
+
+
+def _doubling_nested(rounds):
+    """``difference(prev, prev)`` repeated in the nested format: each round copies the last."""
+    history = [entry(skill="fetch")]
+    for n in range(rounds):
+        ref = {"basename": f"r{n}.zarr", "hash": f"h{n}", "history": history}
+        history = [entry(skill="difference", args={"round": n}, input=[ref, ref])]
+    return history
+
+
+def test_flatten_history_keeps_each_step_once():
+    nested = _doubling_nested(12)
+    assert len(json.dumps(nested)) > 1_000_000
+
+    flat = provenance.flatten_history(nested)
+
+    assert [s["skill"] for s in flat] == ["fetch"] + ["difference"] * 12
+    for prev, step in zip(flat, flat[1:], strict=False):
+        assert [i["node"] for i in step["input"]] == [prev["id"], prev["id"]]
+        assert all("history" not in i for i in step["input"])
+    assert all(s["id"] == provenance.step_id(s) for s in flat)
+    assert provenance.flatten_history(flat) == flat
+    assert provenance.validate_chain(flat, "h") == ([], [])
+    assert provenance.chain_is_intact(flat)
+
+
+def test_flatten_history_links_single_input_to_previous_step():
+    external = {"basename": "mine.zarr", "hash": "h0"}
+    nested = [
+        entry(skill="clip", input=external),
+        entry(skill="select", input={"basename": "clip.zarr", "hash": "h1"}),
+    ]
+
+    flat = provenance.flatten_history(nested)
+
+    assert "node" not in flat[0]["input"]
+    assert flat[1]["input"]["node"] == flat[0]["id"]
+    assert not provenance.chain_is_intact(flat)
+
+
+def test_validate_flat_history_checks_ids_and_nodes():
+    fetch = {"id": "a1", **entry(skill="fetch")}
+    bad_node = {"id": "b2", **entry(input={"basename": "x.zarr", "hash": "h", "node": "zz"})}
+    repeat = {"id": "a1", **entry(skill="other")}
+
+    violations, notes = provenance.validate_chain([fetch, bad_node, repeat], "h")
+
+    assert violations == [
+        "h[1].input.node: names no earlier step's id",
+        "h[2].id: repeats an earlier step's id",
+    ]
+    assert notes == []
+
+
+def _shape(prov):
+    """Each step as (n, skill, args, [(basename, parent n or None)])."""
+    return [
+        (s.n, s.skill, s.args, [(i.basename, i.step.n if i.step else None) for i in s.inputs])
+        for s in prov.steps
+    ]
+
+
+def _shared_fetch_nested():
+    fetch = entry(skill="fetch")
+    clip = entry(skill="clip", input={"basename": "f.zarr", "hash": "h1"})
+    return [
+        entry(
+            skill="difference",
+            input=[
+                {"basename": "c.zarr", "hash": "h2", "history": [fetch, clip]},
+                {"basename": "f.zarr", "hash": "h1", "history": [fetch]},
+                {"basename": "mine.zarr", "hash": "h3", "history": []},
+            ],
+        )
+    ]
+
+
+def test_read_provenance_gives_the_same_steps_for_nested_flat_and_mixed(tmp_path):
+    nested = _shared_fetch_nested()
+    flat = provenance.flatten_history(nested)
+    # An older core adding one step on top of a flat history leaves both forms in one list.
+    mixed = flat + [entry(skill="plot", input={"basename": "d.zarr", "hash": "h4"})]
+
+    read = {
+        name: provenance.read_provenance(write_store(tmp_path / f"{name}.zarr", h))
+        for name, h in (("nested", nested), ("flat", flat), ("mixed", mixed))
+    }
+
+    expected = [
+        (1, "fetch", {"x": 1}, []),
+        (2, "clip", {"x": 1}, [("f.zarr", 1)]),
+        (3, "difference", {"x": 1}, [("c.zarr", 2), ("f.zarr", 1), ("mine.zarr", None)]),
+    ]
+    assert _shape(read["nested"]) == expected
+    assert _shape(read["flat"]) == expected
+    assert _shape(read["mixed"]) == expected + [(4, "plot", {"x": 1}, [("d.zarr", 3)])]
+    prov = read["flat"]
+    assert prov.final.skill == "difference"
+    assert [s.skill for s in prov.final.parents] == ["clip", "fetch"]
+    assert prov.final.parents[1] is prov.steps[1].parents[0]
+    assert [s.skill for s in prov.sources()] == ["fetch"]
+    assert prov.to_json() == flat
+
+
+def test_read_provenance_handles_missing_and_malformed_history(tmp_path, capsys):
+    assert provenance.read_provenance(write_store(tmp_path / "bare.zarr")) is None
+    ds = make_gridded()
+    ds.attrs[provenance.HISTORY_ATTR] = '{"not": "a list"}'
+    ds.to_zarr(tmp_path / "bad.zarr", mode="w", consolidated=True)
+    assert provenance.read_provenance(tmp_path / "bad.zarr") is None
+
+    out = write_store(tmp_path / "odd.zarr", ["oops", entry(skill="fetch")])
+    prov = provenance.read_provenance(out)
+
+    assert [s.skill for s in prov.steps] == ["fetch"]
+    assert "malformed" in capsys.readouterr().err
+
+
+def test_read_provenances_reads_labelled_png_histories(tmp_path):
+    from PIL.PngImagePlugin import PngInfo
+
+    info = PngInfo()
+    info.add_text(provenance.HISTORY_ATTR, json.dumps([entry(skill="plot")]))
+    info.add_text(f"{provenance.HISTORY_ATTR}_forecast", json.dumps([entry(skill="fetch")]))
+    out = tmp_path / "fig.png"
+    Image.new("RGB", (10, 10)).save(out, pnginfo=info)
+
+    found = provenance.read_provenances(out)
+
+    assert {label: p.final.skill for label, p in found.items()} == {"": "plot", "forecast": "fetch"}
+    assert provenance.read_provenance(out).final.skill == "plot"

@@ -563,7 +563,7 @@ def test_run_loop_figure_stamp_needs_history_on_every_input(tmp_path):
     assert not stamped("-i", str(with_history), "--points", str(table))
     out = next(tmp_path.glob("plot3.png"))
     inputs = load_figure_history(out)[-1]["input"]
-    assert inputs[1]["basename"] == "points.csv" and inputs[1]["history"] == []
+    assert inputs[1]["basename"] == "points.csv" and "node" not in inputs[1]
 
 
 def test_run_loop_figure_wrong_path_exits(tmp_path):
@@ -782,7 +782,7 @@ def test_run_loop_variadic_inputs(tmp_path):
     assert seen["n"] == 3
 
 
-def test_run_loop_multi_input_records_join_dag_and_commit(tmp_path):
+def test_run_loop_multi_input_records_flat_join_and_commit(tmp_path):
     from weather_skills_core.decorator import build_history
     from weather_skills_core.provenance import origin_skill
 
@@ -805,15 +805,15 @@ def test_run_loop_multi_input_records_join_dag_and_commit(tmp_path):
 
     cat(["-i", str(a), "-i", str(b), "-o", str(out)])
     history = load_history(out)
-    assert [step["skill"] for step in history] == ["cat"]
-    parents = history[0]["input"]
+    assert [step["skill"] for step in history] == ["chirps-fetch", "dynamical-fetch", "cat"]
+    parents = history[-1]["input"]
     assert [p["basename"] for p in parents] == ["a.zarr", "b.zarr"]
-    assert parents[0]["history"] == a_hist
-    assert parents[1]["history"] == b_hist
+    assert [p["node"] for p in parents] == [history[0]["id"], history[1]["id"]]
+    assert all("history" not in p for p in parents)
     assert origin_skill(history) == "chirps-fetch"
-    assert isinstance(history[0].get("commit"), str) and history[0]["commit"]
+    assert isinstance(history[-1].get("commit"), str) and history[-1]["commit"]
 
-    # Direct helper: a join must not prepend the first parent as a linear spine.
+    # Direct helper: a step both parents share is kept once.
     class _Args:
         extra = True
 
@@ -823,11 +823,11 @@ def test_run_loop_multi_input_records_join_dag_and_commit(tmp_path):
         _Args(),
         {},
         [a, b],
-        [a_hist, b_hist],
+        [a_hist, a_hist + b_hist],
         revision={"commit": "deadbeef"},
     )
-    assert [step["skill"] for step in joined] == ["cat"]
-    assert joined[0]["commit"] == "deadbeef"
+    assert [step["skill"] for step in joined] == ["chirps-fetch", "dynamical-fetch", "cat"]
+    assert joined[-1]["commit"] == "deadbeef"
 
 
 def test_run_loop_negative_bbox_latitude(tmp_path):
