@@ -322,16 +322,14 @@ def open_dataset_params(params, arguments):
     datasets = list(cache.values())
     first_ds = None
     if datasets:
+        import xarray as xr
+
         # Output refills global attrs from first_ds: every input's attrs, except one whose
         # value differs between inputs (a source name), which describes only part of it.
-        attrs, conflicts = {}, set()
-        for d in datasets:
-            for k, v in d.attrs.items():
-                if k in attrs and attrs[k] != v:
-                    conflicts.add(k)
-                attrs.setdefault(k, v)
         first_ds = datasets[0].copy(deep=False)
-        first_ds.attrs = {k: v for k, v in attrs.items() if k not in conflicts}
+        first_ds.attrs = xr.merge(
+            [xr.Dataset(attrs=d.attrs) for d in datasets], combine_attrs="drop_conflicts"
+        ).attrs
     return params, input_paths, upstream, first_ds
 
 

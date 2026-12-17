@@ -881,7 +881,7 @@ def test_run_loop_refill_drops_only_conflicting_attrs(tmp_path):
     srcs = []
     for i, label in enumerate(("final", "preliminary")):
         ds = make_gridded()
-        ds.attrs.update(weather_skills_source=label, license="CC-BY")
+        ds.attrs.update(weather_skills_source=label, license="CC-BY", fill=float("nan"))
         if i == 0:
             ds.attrs["products"] = "final, preliminary"
         else:
@@ -902,6 +902,7 @@ def test_run_loop_refill_drops_only_conflicting_attrs(tmp_path):
     # An attr only one input has still describes the output.
     assert written.attrs["products"] == "final, preliminary"
     assert written.attrs["climatology"] == "1991-2020"
+    assert np.isnan(written.attrs["fill"])  # NaN on every input is not a conflict
 
 
 def test_run_loop_write_normalizes_step_and_fills_stripped_units(tmp_path):
