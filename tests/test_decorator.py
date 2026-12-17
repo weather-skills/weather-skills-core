@@ -877,6 +877,34 @@ def test_run_loop_attrs_merge_from_input(tmp_path):
     assert HISTORY_ATTR in written.attrs
 
 
+def test_run_loop_refill_drops_only_conflicting_attrs(tmp_path):
+    srcs = []
+    for i, label in enumerate(("final", "preliminary")):
+        ds = make_gridded()
+        ds.attrs.update(weather_skills_source=label, license="CC-BY", fill=float("nan"))
+        if i == 0:
+            ds.attrs["products"] = "final, preliminary"
+        else:
+            ds.attrs["climatology"] = "1991-2020"
+        srcs.append(tmp_path / f"in{i}.zarr")
+        ds.to_zarr(srcs[-1], mode="w", consolidated=True)
+    out = tmp_path / "out.zarr"
+
+    @weather_skill(name="first", version="0.1.0")
+    @weather_skill.argument("-i", "--input", type=Dataset("any"), action="append", required=True)
+    def first(ds, output, **kwargs):
+        return ds[0].drop_attrs()
+
+    first(["-i", str(srcs[0]), "-i", str(srcs[1]), "-o", str(out)])
+    written = xr.open_zarr(out, consolidated=True)
+    assert "weather_skills_source" not in written.attrs
+    assert written.attrs["license"] == "CC-BY"
+    # An attr only one input has still describes the output.
+    assert written.attrs["products"] == "final, preliminary"
+    assert written.attrs["climatology"] == "1991-2020"
+    assert np.isnan(written.attrs["fill"])  # NaN on every input is not a conflict
+
+
 def test_run_loop_write_normalizes_step_and_fills_stripped_units(tmp_path):
     src = tmp_path / "in.zarr"
     out = tmp_path / "out.zarr"

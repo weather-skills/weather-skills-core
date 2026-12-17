@@ -319,7 +319,17 @@ def open_dataset_params(params, arguments):
             input_paths.append(Path(path))
             upstream.append([])
 
-    first_ds = next(iter(cache.values()), None)
+    datasets = list(cache.values())
+    first_ds = None
+    if datasets:
+        import xarray as xr
+
+        # Output refills global attrs from first_ds: every input's attrs, except one whose
+        # value differs between inputs (a source name), which describes only part of it.
+        first_ds = datasets[0].copy(deep=False)
+        first_ds.attrs = xr.merge(
+            [xr.Dataset(attrs=d.attrs) for d in datasets], combine_attrs="drop_conflicts"
+        ).attrs
     return params, input_paths, upstream, first_ds
 
 
@@ -368,8 +378,9 @@ def weather_skill(
     stamps precip-amount CF names when units are amounts, casts ``step`` to
     ``timedelta64[ns]``, rounds lat/lon to 5 decimal places as ``float32``,
     and fills data-var attrs stripped by the skill from the first input
-    (same variable names). Value conversion (``to_standard_units``) stays
-    skill-owned.
+    (same variable names). Global attrs the skill dropped are refilled from
+    every input, except those whose value differs between inputs. Value
+    conversion (``to_standard_units``) stays skill-owned.
     """
 
     def decorator(fn):
