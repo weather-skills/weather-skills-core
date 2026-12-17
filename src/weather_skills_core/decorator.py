@@ -379,8 +379,8 @@ def weather_skill(
     ``timedelta64[ns]``, rounds lat/lon to 5 decimal places as ``float32``,
     and fills data-var attrs stripped by the skill from the first input
     (same variable names). Global attrs the skill dropped are refilled from
-    every input, except those whose value differs between inputs. Value conversion (``to_standard_units``) stays
-    skill-owned.
+    every input, except those whose value differs between inputs. Value
+    conversion (``to_standard_units``) stays skill-owned.
     """
 
     def decorator(fn):
