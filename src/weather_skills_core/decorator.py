@@ -322,14 +322,16 @@ def open_dataset_params(params, arguments):
     datasets = list(cache.values())
     first_ds = None
     if datasets:
-        # Output refills global attrs from first_ds. Only those every input shares describe
-        # the whole output; one that differs between inputs (a source name) is left out.
+        # Output refills global attrs from first_ds: every input's attrs, except one whose
+        # value differs between inputs (a source name), which describes only part of it.
+        attrs, conflicts = {}, set()
+        for d in datasets:
+            for k, v in d.attrs.items():
+                if k in attrs and attrs[k] != v:
+                    conflicts.add(k)
+                attrs.setdefault(k, v)
         first_ds = datasets[0].copy(deep=False)
-        first_ds.attrs = {
-            k: v
-            for k, v in datasets[0].attrs.items()
-            if all(k in d.attrs and d.attrs[k] == v for d in datasets[1:])
-        }
+        first_ds.attrs = {k: v for k, v in attrs.items() if k not in conflicts}
     return params, input_paths, upstream, first_ds
 
 
@@ -378,8 +380,8 @@ def weather_skill(
     stamps precip-amount CF names when units are amounts, casts ``step`` to
     ``timedelta64[ns]``, rounds lat/lon to 5 decimal places as ``float32``,
     and fills data-var attrs stripped by the skill from the first input
-    (same variable names). Global attrs the skill dropped are refilled only
-    when every input has the same value. Value conversion (``to_standard_units``) stays
+    (same variable names). Global attrs the skill dropped are refilled from
+    every input, except those whose value differs between inputs. Value conversion (``to_standard_units``) stays
     skill-owned.
     """
 

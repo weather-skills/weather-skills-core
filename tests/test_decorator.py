@@ -877,11 +877,15 @@ def test_run_loop_attrs_merge_from_input(tmp_path):
     assert HISTORY_ATTR in written.attrs
 
 
-def test_run_loop_refills_only_attrs_every_input_shares(tmp_path):
+def test_run_loop_refill_drops_only_conflicting_attrs(tmp_path):
     srcs = []
     for i, label in enumerate(("final", "preliminary")):
         ds = make_gridded()
         ds.attrs.update(weather_skills_source=label, license="CC-BY")
+        if i == 0:
+            ds.attrs["products"] = "final, preliminary"
+        else:
+            ds.attrs["climatology"] = "1991-2020"
         srcs.append(tmp_path / f"in{i}.zarr")
         ds.to_zarr(srcs[-1], mode="w", consolidated=True)
     out = tmp_path / "out.zarr"
@@ -895,6 +899,9 @@ def test_run_loop_refills_only_attrs_every_input_shares(tmp_path):
     written = xr.open_zarr(out, consolidated=True)
     assert "weather_skills_source" not in written.attrs
     assert written.attrs["license"] == "CC-BY"
+    # An attr only one input has still describes the output.
+    assert written.attrs["products"] == "final, preliminary"
+    assert written.attrs["climatology"] == "1991-2020"
 
 
 def test_run_loop_write_normalizes_step_and_fills_stripped_units(tmp_path):
