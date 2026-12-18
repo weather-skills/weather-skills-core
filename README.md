@@ -20,7 +20,7 @@ A pipeline from the [weather-skills](https://github.com/weather-skills/weather-s
 collection — weekly CHIRPS rainfall totals over Kenya:
 
 ```bash
-uv run skills/chirps-fetch/scripts/fetch.py \
+uv run skills/dynamical-fetch/scripts/fetch.py --dataset ucsb-chc-chirps-analysis-final \
   --bbox 5/34/-5/42 --start-time 2026-03-01 --end-time 2026-03-28 -o chirps.zarr
 uv run skills/aggregate-temporal/scripts/aggregate.py -i chirps.zarr --period weekly -o weekly.zarr
 uv run skills/convert-to-totals/scripts/convert_to_totals.py -i weekly.zarr -o totals.zarr
